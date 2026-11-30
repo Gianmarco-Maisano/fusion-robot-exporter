@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<robot name="four_bar">
+  <material name="default"><color rgba="0.7 0.7 0.7 1"/></material>
+  <material name="steel"><color rgba="0.6 0.65 0.7 1"/></material>
+  <material name="orange"><color rgba="0.95 0.5 0.1 1"/></material>
+  <link name="base_link">
+    <inertial><origin xyz="0.2 0 -0.025" rpy="0 0 0"/><mass value="2"/><inertia ixx="0.005" iyy="0.005" izz="0.005" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual name="base_link"><origin xyz="0 0 0" rpy="0 0 0"/><geometry><mesh filename="package://four_bar/meshes/base_link.dae"/></geometry></visual>
+    <collision><origin xyz="0 0 0" rpy="0 0 0"/><geometry><mesh filename="package://four_bar/meshes/base_link_collision.stl"/></geometry></collision>
+  </link>
+  <link name="crank">
+    <inertial><origin xyz="0 0 0.1" rpy="0 0 0"/><mass value="0.5"/><inertia ixx="0.001" iyy="0.001" izz="0.001" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual name="crank"><origin xyz="0 0 0" rpy="0 0 0"/><geometry><mesh filename="package://four_bar/meshes/crank.dae"/></geometry></visual>
+    <collision><origin xyz="0 0 0" rpy="0 0 0"/><geometry><mesh filename="package://four_bar/meshes/crank_collision.stl"/></geometry></collision>
+  </link>
+  <link name="coupler">
+    <inertial><origin xyz="0.2 0 0" rpy="0 0 0"/><mass value="0.5"/><inertia ixx="0.001" iyy="0.001" izz="0.001" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual name="coupler"><origin xyz="0 0 0" rpy="0 0 0"/><geometry><mesh filename="package://four_bar/meshes/coupler.dae"/></geometry></visual>
+    <collision><origin xyz="0 0 0" rpy="0 0 0"/><geometry><mesh filename="package://four_bar/meshes/coupler_collision.stl"/></geometry></collision>
+  </link>
+  <link name="rocker">
+    <inertial><origin xyz="0 0 0.1" rpy="0 0 0"/><mass value="0.5"/><inertia ixx="0.001" iyy="0.001" izz="0.001" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual name="rocker"><origin xyz="0 0 0" rpy="0 0 0"/><geometry><mesh filename="package://four_bar/meshes/rocker.dae"/></geometry></visual>
+    <collision><origin xyz="0 0 0" rpy="0 0 0"/><geometry><mesh filename="package://four_bar/meshes/rocker_collision.stl"/></geometry></collision>
+  </link>
+  <joint name="crank_joint" type="revolute">
+    <origin xyz="0 0 0" rpy="0 -0 0"/><parent link="base_link"/><child link="crank"/>
+    <axis xyz="0 1 0"/>
+    <dynamics damping="0" friction="0"/>
+    <limit lower="-3.14159" upper="3.14159" effort="100" velocity="1"/>
+  </joint>
+  <joint name="coupler_joint" type="revolute">
+    <origin xyz="0 0 0.2" rpy="0 -0 0"/><parent link="crank"/><child link="coupler"/>
+    <axis xyz="0 1 0"/>
+    <dynamics damping="0" friction="0"/>
+    <limit lower="-3.14159" upper="3.14159" effort="100" velocity="1"/>
+  </joint>
+  <joint name="rocker_joint" type="revolute">
+    <origin xyz="0.4 0 0" rpy="0 -0 0"/><parent link="base_link"/><child link="rocker"/>
+    <axis xyz="0 1 0"/>
+    <dynamics damping="0" friction="0"/>
+    <limit lower="-3.14159" upper="3.14159" effort="100" velocity="1"/>
+  </joint>
+  <!-- loop closure (not supported by URDF): revolute joint loop_joint, parent=coupler, child=rocker, origin=0.4 0 0.2, axis=0 1 0, lower=-3.14159, upper=3.14159 -->
+</robot>

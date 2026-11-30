@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 12px sans-serif; margin: 6px; display: flex; flex-direction: column; height: calc(100vh - 12px); }
+  button, select { margin: 2px; }
+  #main { display: flex; flex: 1; min-height: 0; gap: 8px; margin: 6px 0; }
+  #treeWrap { flex: 1; overflow: auto; border: 1px solid #bbb; background: #fafafa; padding: 8px; }
+  #side { width: 340px; overflow: auto; }
+  /* rqt tf_tree-like graph, left to right */
+  .branch { display: flex; align-items: center; position: relative; }
+  .kids { display: flex; flex-direction: column; }
+  .kids > .branch { padding: 4px 0 4px 26px; }
+  .kids > .branch::before { content: ''; position: absolute; left: 0; top: 50%; width: 26px; border-top: 2px solid #666; }
+  .kids > .branch::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; border-left: 2px solid #666; }
+  .kids > .branch:first-child::after { top: 50%; }
+  .kids > .branch:last-child::after { bottom: 50%; }
+  .kids > .branch:only-child::after { display: none; }
+  .edge { display: flex; align-items: center; }
+  .jbox { border: 1px solid #a50; background: #fff3e0; color: #630; border-radius: 10px; padding: 2px 8px; margin: 0 6px; cursor: pointer; white-space: nowrap; text-align: center; font-size: 11px; }
+  .jbox.sel { box-shadow: 0 0 0 2px #36c; }
+  .note { font-size: 10px; color: #666; margin: 3px 0; line-height: 1.3; }
+  .jbox.loop { border-style: dashed; }
+  .lbox.loopref { border-style: dotted; background: #f4f4f4; }
+  .lbox { border: 2px solid #2a6; background: #e8f8ee; border-radius: 6px; padding: 4px 10px; cursor: pointer; white-space: nowrap; text-align: center; }
+  .lbox.empty { border-style: dashed; background: #fff; }
+  .lbox.sel { box-shadow: 0 0 0 2px #36c; }
+  .lbox.over { background: #cfe4ff; border-color: #36c; }
+  summary { cursor: pointer; margin-bottom: 4px; }
+  details { border: 1px solid #bbb; padding: 4px 6px; margin-bottom: 6px; }
+  .lbox small, .jbox small { display: block; color: #555; }
+  .sw { display: inline-block; width: 10px; height: 10px; border: 1px solid #333; margin-right: 3px; }
+  .arrow { color: #666; font-size: 14px; margin-right: 2px; }
+  fieldset { margin: 0 0 6px 0; }
+  label { display: inline-block; width: 100px; }
+  input[type=number], input[type=text] { width: 70px; }
+  input.wide { width: 150px; }
+  #err { color: #c00; } #info { color: #070; }
+  #busy { display: none; margin-left: 8px; }
+  #busy.on { display: inline-block; }
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid #999; border-top-color: #36c; border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: middle; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  /* compact layout for small Fusion windows */
+  .tb { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+  .tb button, .ex button { padding: 2px 8px; font-size: 13px; line-height: 1.2; cursor: pointer; margin: 0; }
+  .tb .sep { width: 1px; height: 20px; background: #bbb; margin: 0 3px; }
+  .tb input#rname { width: 90px; }
+  #side { width: 280px; min-width: 230px; scrollbar-gutter: stable; }
+  #treeWrap { min-width: 0; }
+  .row { display: flex; align-items: center; gap: 3px; margin: 2px 0; flex-wrap: wrap; }
+  .row > label { width: 54px; flex: none; font-size: 11px; color: #444; }
+  .row input[type=number] { width: 52px; padding: 1px 2px; font-size: 11px; }
+  .row input[type=text].wide { width: 130px; font-size: 12px; }
+  .row select { max-width: 150px; font-size: 11px; }
+  .row .u { font-size: 11px; color: #666; }
+  #mats label { display: inline-block; width: 100px; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+  .lbox { font-size: 11px; padding: 3px 7px; }
+  .jbox { font-size: 10px; padding: 1px 6px; }
+  .ex { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+  .ex select { font-size: 11px; }
+  #tree { user-select: none; }
+  .ghost { position: fixed; z-index: 99; pointer-events: none; background: #fff8c4; border: 1px solid #a80; border-radius: 4px; padding: 2px 6px; font-size: 11px; opacity: .9; }
+  .lbox.bad { background: #ffd6d6; border-color: #c00; }
+  body.dragging, body.dragging * { cursor: grabbing !important; }
+  .ex label { font-size: 11px; color: #444; }
+  #hint { display: none; position: fixed; left: 6px; right: 6px; bottom: 40px; z-index: 50; padding: 5px 8px; font-size: 11px; line-height: 1.35; color: #222; background: #ffffe1; border: 1px solid #aa8; border-radius: 4px; box-shadow: 0 2px 6px rgba(0,0,0,.25); pointer-events: none; }
+  #hint.on { display: block; }
+  @media (max-width: 760px) {
+    #main { flex-direction: column; }
+    #side { width: auto; }
+    #treeWrap { height: 42vh; flex: none; }
+  }
+</style>
+</head>
+<body>
+<div class="tb">
+  <button onclick="send('load',{})" title="Load from design">&#128229; Load</button>
+  <button onclick="clearAll()" title="Clear everything (then Load to import again)">&#10060; Clear</button>
+  <button onclick="saveProject()" title="Save the edited model to a .json file">&#128190; Save</button>
+  <button onclick="send('open',{})" title="Open a saved model (keeps all your edits)">&#128194; Open</button>
+  <span class="sep"></span>
+  <button onclick="addLink()" title="Add link under selected">&#10133; Link</button>
+  <button onclick="addJoint()" title="Add joint + empty link under selected">&#128279; Joint</button>
+  <button onclick="del(false)" title="Delete selected (children stay)">&#128465;</button>
+  <button onclick="del(true)" title="Delete selected and everything below">&#128465;&#8675;</button>
+  <span class="sep"></span>
+  <button onclick="undo()" title="Undo (Ctrl+Z)">&#8630;</button>
+  <button onclick="redo()" title="Redo (Ctrl+Y)">&#8631;</button>
+  <span class="sep"></span>
+  <button onclick="selectAll()" title="Select all / none (Ctrl+click to multi-select)">&#9745; All</button>
+  <input class="wide" id="rname" type="text" title="Robot name" onchange="R.name=this.value">
+  <select id="uLen" title="Length unit shown in this panel (files are always exported in m)" onchange="render()"><option>m</option><option>cm</option><option>mm</option></select>
+  <select id="uAng" title="Angle unit shown in this panel (files are always exported in rad)" onchange="render()"><option>rad</option><option>deg</option></select>
+</div>
+<div id="main">
+  <div id="treeWrap"><div id="tree"></div></div>
+  <div id="side">
+    <fieldset><legend id="ptitle">Properties</legend><div id="props"></div></fieldset>
+    <details open><summary><b>3D frames</b></summary>
+      <canvas id="cv" width="260" height="230" style="background:#fafafa;border:1px solid #ccc;cursor:grab;width:100%;height:230px;display:block;box-sizing:border-box"></canvas>
+      <div class="note"><span style="color:#d00">X</span> <span style="color:#0a0">Y</span> <span style="color:#00d">Z</span> link frames (world). Orange = revolute axis, magenta = prismatic axis, grey line = parent&rarr;child (dashed = loop). Drag to rotate, wheel to zoom.
+        <label style="width:auto"><input type="checkbox" id="cvLbl" checked onchange="draw3d()"> names</label></div>
+    </details>
+    <details><summary><b>Materials</b></summary><div id="mats"></div><button onclick="addMat()">+ Material</button></details>
+  </div>
+</div>
+<div class="ex">
+  <label for="fmt">Format</label>
+  <select id="fmt" onchange="updateHint()">
+    <option value="urdf_dae">URDF + DAE (colors)</option>
+    <option value="urdf_stl">URDF + STL (no colors)</option>
+    <option value="usd">USD (Isaac Sim)</option>
+  </select>
+  <label for="uri" onmouseenter="showHint(true)" onmouseleave="showHint(false)">Mesh paths</label>
+  <select id="uri" onchange="updateHint()" onmouseenter="showHint(true)" onmouseleave="showHint(false)">
+    <option value="package">package:// (ROS)</option>
+    <option value="relative">relative (meshes/...)</option>
+    <option value="absolute">absolute (file:///)</option>
+  </select>
+  <label for="fixBase" style="width:auto" title="USD only: pin the root link to the world (otherwise the base is free and falls under gravity)"><input type="checkbox" id="fixBase"> fixed base (USD)</label>
+  <button onclick="doExport()">Export</button>
+  <span id="busy"><span class="spin"></span> Exporting...</span>
+</div>
+<div id="hint"></div>
+<div id="err"></div><div id="info"></div>
+<script>
+let R = null, sel = null; // sel = {kind:'link'|'joint', name}
+let undoStack = [], redoStack = [];
+const JT = ['fixed','revolute','continuous','prismatic'];
+window.onerror = (m, s, line) => { document.getElementById('err').textContent = 'JS error: ' + m + ' (line ' + line + ')'; };
+
+function send(a, d) { adsk.fusionSendData(a, JSON.stringify(d)); }
+window.fusionJavaScriptHandler = { handle(action, data) {
+  try {
+    const d = JSON.parse(data);
+    if (['error', 'info', 'idle', 'model'].includes(action)) document.getElementById('busy').classList.remove('on');
+    if (action === 'model') { R = d; sel = null; multi.clear(); undoStack = []; redoStack = []; render(); }
+    else if (action === 'error') document.getElementById('err').textContent = d.join('; ');
+    else if (action === 'info') { document.getElementById('err').textContent = ''; document.getElementById('info').textContent = d; }
+  } catch (e) { document.getElementById('err').textContent = 'JS error: ' + e.message; }
+  return 'OK';
+}};
+
+const L = n => R.links.find(l => l.name === n);
+const allJoints = () => R.joints.concat(R.loop_joints || []);
+const isLoop = j => (R.loop_joints || []).includes(j);
+const J = n => allJoints().find(j => j.name === n);
+const esc = s => String(s).replace(/"/g, '&quot;');
+
+function clearAll() {
+  R = null; sel = null; multi.clear(); undoStack = []; redoStack = [];
+  ['tree', 'props', 'mats', 'err', 'info'].forEach(id => document.getElementById(id).textContent = '');
+  document.getElementById('rname').value = '';
+  const cv = document.getElementById('cv'); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+  send('clear', {});
+}
+function saveProject() { if (R) send('save', {robot: R}); }
+
+function render() {
+  if (!R) return;
+  document.getElementById('rname').value = R.name;
+  const childOf = new Set(R.joints.map(j => j.child));
+  let roots = R.links.filter(l => !childOf.has(l.name));
+  if (!roots.length && R.links.length) roots = [R.links[0]]; // cyclic data: still show something
+  document.getElementById('tree').innerHTML = roots.map(r => `<div class="branch">${node(r)}</div>`).join('');
+  if (multi.size > 1) renderMulti(); else renderProps();
+  renderMats();
+  draw3d();
+}
+
+// ---- 3D view of link frames and joint axes (world coordinates, orthographic, Z up) ----
+const view = {az: 0.8, el: 0.45, zoom: 1};
+function frameAxes(rpy) {
+  const [r, p, y] = rpy, cr = Math.cos(r), sr = Math.sin(r), cp = Math.cos(p), sp = Math.sin(p), cy = Math.cos(y), sy = Math.sin(y);
+  const m = [[cy*cp, cy*sp*sr - sy*cr, cy*sp*cr + sy*sr], [sy*cp, sy*sp*sr + cy*cr, sy*sp*cr - cy*sr], [-sp, cp*sr, cp*cr]];
+  return [0, 1, 2].map(i => [m[0][i], m[1][i], m[2][i]]);
+}
+let resizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    const cv = document.getElementById('cv'), w = Math.max(120, Math.round(cv.clientWidth));
+    if (w !== cv.width) { cv.width = w; draw3d(); } // height is fixed in CSS, so this cannot feed back into the layout
+  }, 100);
+});
+
+function draw3d() {
+  const cv = document.getElementById('cv');
+  if (!cv || !R || !R.links.length) return;
+  const c = cv.getContext('2d'), W = cv.width, H = cv.height;
+  c.clearRect(0, 0, W, H);
+  const pts = R.links.map(l => l.xyz);
+  const ctr = [0, 1, 2].map(k => (Math.min(...pts.map(p => p[k])) + Math.max(...pts.map(p => p[k]))) / 2);
+  const rad = Math.max(1e-3, ...pts.map(p => Math.hypot(p[0] - ctr[0], p[1] - ctr[1], p[2] - ctr[2])));
+  const u = Math.min(W, H) / 2.8 / rad * view.zoom, AL = rad * 0.3;
+  const ca = Math.cos(view.az), sa = Math.sin(view.az), ce = Math.cos(view.el), se = Math.sin(view.el);
+  const P = p => {
+    const x = p[0] - ctr[0], y = p[1] - ctr[1], z = p[2] - ctr[2], x1 = ca * x - sa * y, y1 = sa * x + ca * y;
+    return [W / 2 + x1 * u, H / 2 - (z * ce + y1 * se) * u];
+  };
+  const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+  const line = (a, b, col, w = 1, dash = []) => {
+    const A = P(a), B = P(b); c.strokeStyle = col; c.lineWidth = w; c.setLineDash(dash);
+    c.beginPath(); c.moveTo(A[0], A[1]); c.lineTo(B[0], B[1]); c.stroke(); c.setLineDash([]);
+  };
+  const lbl = (p, t, col = '#333') => { if (!document.getElementById('cvLbl').checked) return; const A = P(p); c.fillStyle = col; c.font = '9px sans-serif'; c.fillText(t, A[0] + 4, A[1] - 4); };
+  // world axes
+  [['#999', [1, 0, 0]], ['#999', [0, 1, 0]], ['#999', [0, 0, 1]]].forEach(([col, d]) => line([0, 0, 0], add([0, 0, 0], d, AL * 1.5), col, 3));
+  lbl([0, 0, 0], 'W', '#666');
+  const origin = {};
+  R.joints.forEach(j => { const ch = L(j.child); if (ch) origin[j.name] = ch.xyz; });
+  const joints = R.joints.map(j => [j, false]).concat((R.loop_joints || []).map(j => [j, true]));
+  joints.forEach(([j, loop]) => {
+    const p = L(j.parent), ch = L(j.child), o = loop ? j.origin : (ch && ch.xyz);
+    if (!p || !ch || !o) return;
+    const hl = isSel('joint', j.name);
+    line(p.xyz, o, '#888', hl ? 3 : 1, loop ? [4, 3] : []);
+    if (o !== ch.xyz) line(o, ch.xyz, '#888', 1, [4, 3]);
+    if (j.type !== 'fixed') line(add(o, j.axis, -AL * 0.9), add(o, j.axis, AL * 0.9), j.type === 'prismatic' ? '#c0c' : '#f80', hl ? 4 : 2.5);
+    const A = P(o); c.fillStyle = hl ? '#36c' : '#a50'; c.beginPath(); c.arc(A[0], A[1], hl ? 4 : 3, 0, 7); c.fill();
+  });
+  R.links.forEach(l => {
+    const ax = frameAxes(l.rpy), hl = isSel('link', l.name);
+    ['#d00', '#0a0', '#00d'].forEach((col, i) => line(l.xyz, add(l.xyz, ax[i], AL), col, hl ? 3 : 1.5));
+    if (hl) { const A = P(l.xyz); c.strokeStyle = '#36c'; c.lineWidth = 2; c.beginPath(); c.arc(A[0], A[1], 7, 0, 7); c.stroke(); }
+    lbl(l.xyz, l.name, hl ? '#36c' : '#333');
+  });
+}
+(() => {
+  const cv = document.getElementById('cv');
+  let drag = null;
+  cv.addEventListener('mousedown', e => { drag = [e.clientX, e.clientY]; cv.style.cursor = 'grabbing'; });
+  window.addEventListener('mouseup', () => { drag = null; cv.style.cursor = 'grab'; });
+  window.addEventListener('mousemove', e => {
+    if (!drag) return;
+    view.az += (e.clientX - drag[0]) * 0.01;
+    view.el = Math.max(-1.5, Math.min(1.5, view.el + (e.clientY - drag[1]) * 0.01));
+    drag = [e.clientX, e.clientY]; draw3d();
+  });
+  cv.addEventListener('wheel', e => { e.preventDefault(); view.zoom = Math.max(0.2, Math.min(8, view.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); draw3d(); }, {passive: false});
+})();
+function node(l, seen = new Set()) {
+  seen.add(l.name);
+  const sl = isSel('link', l.name) ? 'sel' : '';
+  const v = l.visuals[0], c = v ? R.materials[v.material] : null;
+  const sw = c ? `<span class="sw" style="background:${hex(c)}"></span>` : '';
+  const box = `<div class="lbox ${l.visuals.length ? '' : 'empty'} ${sl}" data-link="${l.name}" onclick="pick('link','${l.name}',event)">${sw}<b>${l.name}</b><small>${l.mass.toFixed(3)} kg${l.visuals.length ? (l.collision === false ? ' &middot; no collision' : ' &middot; collision') : ''}</small></div>`;
+  const kids = R.joints.filter(j => j.parent === l.name && L(j.child) && !seen.has(j.child)).map(j => {
+    const sj = isSel('joint', j.name) ? 'sel' : '';
+    const jb = `<div class="jbox ${sj}" onclick="pick('joint','${j.name}',event)">${j.name}<small>${j.type}</small></div>`;
+    return `<div class="branch"><div class="edge">${jb}<span class="arrow">&#9654;</span></div>${node(L(j.child), seen)}</div>`;
+  }).join('');
+  const loops = (R.loop_joints || []).filter(j => j.parent === l.name && L(j.child)).map(j => {
+    const sj = isSel('joint', j.name) ? 'sel' : '';
+    const jb = `<div class="jbox loop ${sj}" onclick="pick('joint','${j.name}',event)">${j.name}<small>${j.type} (loop)</small></div>`;
+    const ref = `<div class="lbox loopref" onclick="pick('link','${j.child}',event)">&#8635; <b>${j.child}</b></div>`;
+    return `<div class="branch"><div class="edge">${jb}<span class="arrow">&#9654;</span></div>${ref}</div>`;
+  }).join('');
+  return box + (kids || loops ? `<div class="kids">${kids}${loops}</div>` : '');
+}
+// selection: sel = single item, multi = Set of 'l:name' / 'j:name' keys when several are selected
+let multi = new Set();
+const skey = (kind, name) => kind[0] + ':' + name;
+function isSel(kind, name) { return multi.has(skey(kind, name)) || (sel && sel.kind === kind && sel.name === name); }
+function pick(kind, name, ev) {
+  if (suppressClick) return;
+  const k = skey(kind, name);
+  if (ev && (ev.ctrlKey || ev.shiftKey || ev.metaKey)) {
+    if (!multi.size && sel) multi.add(skey(sel.kind, sel.name));
+    if (multi.has(k)) multi.delete(k); else multi.add(k);
+    if (multi.size < 2) {
+      const only = [...multi][0]; multi.clear();
+      sel = only ? {kind: only[0] === 'l' ? 'link' : 'joint', name: only.slice(2)} : null;
+    } else sel = null;
+  } else { multi.clear(); sel = {kind, name}; }
+  render();
+}
+function selectAll() {
+  if (!R) return;
+  const all = [...R.links.map(l => skey('link', l.name)), ...R.joints.concat(R.loop_joints || []).map(j => skey('joint', j.name))];
+  multi = multi.size === all.length ? new Set() : new Set(all);
+  sel = null; render();
+}
+
+const LF = {m: 1, cm: 100, mm: 1000}, AF = {rad: 1, deg: 180 / Math.PI};
+const unitName = u => document.getElementById(u === 'len' ? 'uLen' : 'uAng').value;
+const uf = u => u === 'len' ? LF[unitName('len')] : u === 'ang' ? AF[unitName('ang')] : 1; // model stays in m / rad
+const shown = (v, u) => u ? +(v * uf(u)).toPrecision(9) : v;
+function num(obj, key, idx, tip, unit) {
+  const v = shown(idx === undefined ? obj[key] : obj[key][idx], unit);
+  return `<input type="number" step="any" value="${v}" data-k="${key}"${idx === undefined ? '' : ` data-i="${idx}"`}${unit ? ` data-u="${unit}"` : ''}${tip ? ` title="${tip}"` : ''}>`;
+}
+let cur = null;
+document.addEventListener('change', e => {
+  const el = e.target, k = el.dataset && el.dataset.k;
+  if (!k || !cur) return;
+  const v = parseFloat(el.value) / uf(el.dataset.u); if (isNaN(v)) return;
+  if (el.dataset.i === undefined) cur[k] = v; else cur[k][+el.dataset.i] = v;
+  draw3d();
+});
+function vec(label, obj, key, start = 0, tips = ['x', 'y', 'z'], unit) {
+  return `<div class="row"><label>${label}</label>${[0, 1, 2].map(i => num(obj, key, start + i, tips[i], unit)).join('')}</div>`;
+}
+function renderProps() {
+  const box = document.getElementById('props');
+  if (!sel) { box.innerHTML = ''; return; }
+  if (sel.kind === 'link') {
+    const l = cur = L(sel.name);
+    box.innerHTML =
+      `<div class="row"><label>Name</label><input id="nameIn" class="wide" type="text" value="${esc(l.name)}" title="Enter to apply" onkeydown="if(event.key==='Enter')applyName()"></div>` +
+      `<div class="note">Pos/Rot = link frame in the <b>WORLD</b> (Fusion design origin), not relative to the parent. Pos in m; Rot = roll/pitch/yaw in rad (fixed axes X,Y,Z). The joint sits at the child link's origin; the URDF/USD relative pose is computed on export.</div>` +
+      vec(`Pos (W) ${unitName('len')}`, l, 'xyz', 0, ['x', 'y', 'z'], 'len') + vec(`Rot (W) ${unitName('ang')}`, l, 'rpy', 0, ['roll about world X', 'pitch about world Y', 'yaw about world Z'], 'ang') +
+      `<div class="row"><label>Mass</label>${num(l, 'mass', undefined, 'mass')}<span class="u">kg</span></div>` + vec(`CoM (W) ${unitName('len')}`, l, 'com', 0, ['x', 'y', 'z'], 'len') +
+      vec('Inertia', l, 'inertia', 0, ['ixx', 'iyy', 'izz']) + vec('', l, 'inertia', 3, ['ixy', 'ixz', 'iyz']) +
+      `<div class="note">CoM: world position. Inertia: about the CoM, world axes, kg&middot;m&sup2;.</div>` +
+      (l.visuals.length ? `<div class="row"><label>Collision</label><input type="checkbox" ${l.collision === false ? '' : 'checked'} onchange="cur.collision=this.checked;render()"></div>` : '') +
+      `<details><summary><b>Visuals (${l.visuals.length})</b></summary>` + l.visuals.map(v =>
+        `<div class="row"><label title="${esc(v.name)}">${v.name}</label><select onchange="setVisMat('${l.name}','${v.body_id}',this.value)">${Object.keys(R.materials).map(m => `<option ${m === v.material ? 'selected' : ''}>${m}</option>`).join('')}</select></div>`).join('') + '</details>';
+  } else {
+    const j = cur = J(sel.name);
+    const names = R.links.map(l => l.name);
+    const opt = (arr, s) => arr.map(x => `<option ${x === s ? 'selected' : ''}>${x}</option>`).join('');
+    box.innerHTML =
+      `<div class="row"><label>Name</label><input id="nameIn" class="wide" type="text" value="${esc(j.name)}" title="Enter to apply" onkeydown="if(event.key==='Enter')applyName()"></div>` +
+      `<div class="row"><label>Type</label><select onchange="cur.type=this.value">${opt(JT, j.type)}</select></div>` +
+      `<div class="row"><label>Parent</label><select onchange="cur.parent=this.value;render()">${opt(names, j.parent)}</select></div>` +
+      `<div class="row"><label>Child</label><select onchange="cur.child=this.value;render()">${opt(names, j.child)}</select></div>` +
+      vec('Axis (W)', j, 'axis') +
+      `<div class="row"><label>Limits</label>${num(j, 'lower', undefined, 'lower')}${num(j, 'upper', undefined, 'upper')}<span class="u">${j.type === 'prismatic' ? 'm' : 'rad'}</span></div>` +
+      `<div class="note">Axis: direction in <b>WORLD</b> coordinates (converted to the child frame on export). Limits are relative to the joint's zero position.</div>` +
+      `<div class="row"><label>Eff/Vel</label>${num(j, 'effort', undefined, 'effort')}${num(j, 'velocity', undefined, 'velocity')}</div>` +
+      `<div class="row"><label>Damp/Fric</label>${num(j, 'damping', undefined, 'damping')}${num(j, 'friction', undefined, 'friction')}</div>`;
+  }
+}
+function applyName() {
+  const v = document.getElementById('nameIn').value.trim().replace(/\s+/g, '_');
+  if (!v || !sel || v === sel.name) return;
+  if (sel.kind === 'link' ? L(v) : J(v)) { msg('Name already used'); return; }
+  msg(''); snap();
+  if (sel.kind === 'link') renameLink(sel.name, v);
+  else { cur.name = v; sel.name = v; render(); }
+}
+function renameLink(old, nn) {
+  if (!nn || L(nn)) return;
+  L(old).name = nn;
+  R.joints.concat(R.loop_joints || []).forEach(j => { if (j.parent === old) j.parent = nn; if (j.child === old) j.child = nn; });
+  sel.name = nn; render();
+}
+function setVisMat(ln, bid, m) { L(ln).visuals.find(v => v.body_id === bid).material = m; }
+
+function uniq(base, arr) { let n = base, i = 2; while (arr.some(x => x.name === n)) n = base + '_' + i++; return n; }
+function addLink() {
+  if (!R) return;
+  snap();
+  const l = {name: uniq('link', R.links), xyz: [0,0,0], rpy: [0,0,0], mass: 0, com: [0,0,0], inertia: [0,0,0,0,0,0], visuals: []};
+  R.links.push(l);
+  if (sel && sel.kind === 'link') { // attach under the selected link
+    const p = L(sel.name); l.xyz = p.xyz.slice();
+    R.joints.push({name: uniq('joint', R.joints), parent: p.name, child: l.name, type: 'fixed', axis: [0,0,1], lower: 0, upper: 0, effort: 100, velocity: 1, damping: 0, friction: 0});
+  }
+  sel = {kind: 'link', name: l.name}; multi.clear(); render();
+}
+function msg(t) { document.getElementById('err').textContent = t; }
+function addJoint() { // joint between the selected link and a new empty child link
+  if (!R || !sel || sel.kind !== 'link') { msg('Select a parent link first'); return; }
+  addLink();
+}
+function removeLinks(names) {
+  R.links = R.links.filter(l => !names.has(l.name));
+  R.joints = R.joints.filter(j => !names.has(j.parent) && !names.has(j.child));
+  R.loop_joints = (R.loop_joints || []).filter(j => !names.has(j.parent) && !names.has(j.child));
+}
+function del(branch) {
+  if (!R) return;
+  const items = multi.size > 1
+    ? [...multi].map(s => ({kind: s[0] === 'l' ? 'link' : 'joint', name: s.slice(2)}))
+    : (sel ? [sel] : []);
+  if (!items.length) { msg('Select a link or joint first'); return; }
+  msg('');
+  snap();
+  items.forEach(it => {
+    if (it.kind === 'joint') {
+      const j = J(it.name); if (!j) return;
+      R.joints = R.joints.filter(x => x !== j); // child becomes a root, re-attached to base_link on export
+      R.loop_joints = (R.loop_joints || []).filter(x => x !== j);
+      if (branch && L(j.child) && !isLoop(j)) removeLinks(descendants(j.child));
+    } else if (L(it.name)) removeLinks(branch ? descendants(it.name) : new Set([it.name]));
+  });
+  sel = null; multi.clear(); render();
+}
+// ---- common properties of a multi-selection ----
+const multiLinks = () => R.links.filter(l => multi.has(skey('link', l.name)) && l.visuals.length);
+const multiAllLinks = () => R.links.filter(l => multi.has(skey('link', l.name)));
+const multiJoints = () => allJoints().filter(j => multi.has(skey('joint', j.name)));
+function multiCollision(on) { multiLinks().forEach(l => l.collision = on); render(); }
+function multiMaterial(m) { if (m) { multiLinks().forEach(l => l.visuals.forEach(v => v.material = m)); render(); } }
+function multiJoint(k, v) {
+  const n = parseFloat(v);
+  multiJoints().forEach(j => { if (k === 'type') { if (v) j.type = v; } else if (!isNaN(n)) j[k] = n; });
+}
+function multiLink(k, i, v) { // set a numeric link field (mass or inertia[i]) on every selected link
+  const n = parseFloat(v); if (isNaN(n)) return;
+  multiAllLinks().forEach(l => { if (i === undefined) l[k] = n; else l[k][i] = n; });
+  render();
+}
+function rpyMat(r) {
+  const [a, b, c] = r.map(Number), cr = Math.cos(a), sr = Math.sin(a), cp = Math.cos(b), sp = Math.sin(b), cy = Math.cos(c), sy = Math.sin(c);
+  return [[cy*cp, cy*sp*sr - sy*cr, cy*sp*cr + sy*sr], [sy*cp, sy*sp*sr + cy*cr, sy*sp*cr - cy*sr], [-sp, cp*sr, cp*cr]];
+}
+function matRpy(m) {
+  const p = Math.asin(Math.max(-1, Math.min(1, -m[2][0])));
+  if (Math.abs(Math.cos(p)) > 1e-9) return [Math.atan2(m[2][1], m[2][2]), p, Math.atan2(m[1][0], m[0][0])];
+  return [Math.atan2(-m[1][2], m[1][1]), p, 0];
+}
+const mmul = (a, b) => a.map((_, i) => [0, 1, 2].map(j => a[i][0]*b[0][j] + a[i][1]*b[1][j] + a[i][2]*b[2][j]));
+function multiVec(k, i, v) { // override one component (xyz / rpy / com) on every selected link; v is in display units
+  const n = parseFloat(v) / uf(k === 'rpy' ? 'ang' : 'len'); if (isNaN(n)) return;
+  multiAllLinks().forEach(l => { l[k][i] = n; });
+  render();
+}
+function multiOffset() { // add a position / rotation offset to every selected link frame (geometry stays where it is)
+  const val = id => parseFloat(document.getElementById(id).value) || 0;
+  const dp = ['dx', 'dy', 'dz'].map(id => val(id) / uf('len')), dr = ['dr', 'dp', 'dyw'].map(id => val(id) / uf('ang'));
+  const mode = document.getElementById('rotMode').value;
+  snap();
+  multiAllLinks().forEach(l => {
+    l.xyz = l.xyz.map((x, i) => x + dp[i]);
+    if (dr.some(x => x)) {
+      const d = rpyMat(dr), r = rpyMat(l.rpy);
+      l.rpy = matRpy(mode === 'local' ? mmul(r, d) : mmul(d, r));
+    }
+  });
+  render();
+}
+function renderMulti() {
+  const box = document.getElementById('props');
+  const ls = multiLinks(), all = multiAllLinks(), js = multiJoints();
+  const nl = all.length;
+  let h = `<div class="row"><b>${nl} links, ${js.length} joints</b></div><div class="note">Empty field = values differ; typing sets it on every selected item.</div>`;
+  if (nl) {
+    const common = vals => vals.every(v => v === vals[0]) ? vals[0] : '';
+    const lf = (k, i, t) => `<input type="number" step="any" placeholder="-" title="${t}" value="${common(all.map(l => i === undefined ? l[k] : l[k][i]))}" onchange="multiLink('${k}',${i === undefined ? 'undefined' : i},this.value)">`;
+    const off = (id, t) => `<input type="number" step="any" id="${id}" placeholder="0" title="${t}">`;
+    const vf = (k, u, tips) => [0, 1, 2].map(i => {
+      const vals = all.map(l => l[k][i]), same = vals.every(x => Math.abs(x - vals[0]) < 1e-9);
+      return `<input type="number" step="any" placeholder="mixed" title="${tips[i]}${same ? '' : ' (values differ: type to overwrite all)'}" value="${same ? shown(vals[0], u) : ''}" onchange="multiVec('${k}',${i},this.value)">`;
+    }).join('');
+    const ul = unitName('len'), ua = unitName('ang');
+    h += `<div class="row"><label>Pos (W) ${ul}</label>${vf('xyz', 'len', ['x', 'y', 'z'])}</div>` +
+      `<div class="row"><label>Rot (W) ${ua}</label>${vf('rpy', 'ang', ['roll', 'pitch', 'yaw'])}</div>` +
+      `<div class="row"><label>CoM (W) ${ul}</label>${vf('com', 'len', ['x', 'y', 'z'])}</div>` +
+      `<div class="row"><label>Mass</label>${lf('mass', undefined, 'mass')}<span class="u">kg</span></div>` +
+      `<div class="row"><label>Inertia</label>${lf('inertia', 0, 'ixx')}${lf('inertia', 1, 'iyy')}${lf('inertia', 2, 'izz')}</div>` +
+      `<div class="row"><label></label>${lf('inertia', 3, 'ixy')}${lf('inertia', 4, 'ixz')}${lf('inertia', 5, 'iyz')}</div>` +
+      `<details><summary><b>Frame offset</b></summary>` +
+      `<div class="row"><label>Pos +</label>${off('dx', 'dx (' + ul + ', world)')}${off('dy', 'dy (' + ul + ', world)')}${off('dz', 'dz (' + ul + ', world)')}</div>` +
+      `<div class="row"><label>Rot +</label>${off('dr', 'roll (' + ua + ')')}${off('dp', 'pitch (' + ua + ')')}${off('dyw', 'yaw (' + ua + ')')}</div>` +
+      `<div class="row"><label>Axes</label><select id="rotMode"><option value="local">link axes</option><option value="world">world axes</option></select>` +
+      `<button onclick="multiOffset()">Apply</button></div>` +
+      `<div class="note">Added to the current frames (each link keeps its geometry in place). Applying twice adds twice.</div></details>`;
+  }
+  if (ls.length) {
+    h += `<div class="row"><label>Collision</label><input id="mCol" type="checkbox" onchange="multiCollision(this.checked)"></div>` +
+      `<div class="row"><label>Material</label><select onchange="multiMaterial(this.value)"><option value="">-</option>${Object.keys(R.materials).map(m => `<option>${m}</option>`).join('')}</select></div>`;
+  }
+  if (js.length) {
+    const jc = k => { const v = js.map(j => j[k]); return v.every(x => x === v[0]) ? v[0] : ''; };
+    const f = (k, t) => `<input type="number" step="any" placeholder="-" title="${t}" value="${jc(k)}" onchange="multiJoint('${k}',this.value)">`;
+    h += `<div class="row"><label>Type</label><select onchange="multiJoint('type',this.value)"><option value="">-</option>${JT.map(t => `<option>${t}</option>`).join('')}</select></div>` +
+      `<div class="row"><label>Limits</label>${f('lower', 'lower')}${f('upper', 'upper')}</div>` +
+      `<div class="row"><label>Eff/Vel</label>${f('effort', 'effort')}${f('velocity', 'velocity')}</div>` +
+      `<div class="row"><label>Damp/Fric</label>${f('damping', 'damping')}${f('friction', 'friction')}</div>`;
+  }
+  box.innerHTML = h;
+  const c = document.getElementById('mCol');
+  if (c) {
+    const n = ls.filter(l => l.collision !== false).length;
+    c.checked = n === ls.length; c.indeterminate = n > 0 && n < ls.length;
+  }
+}
+function descendants(name) {
+  const s = new Set([name]);
+  for (let grow = true; grow;) {
+    grow = false;
+    R.joints.forEach(j => { if (s.has(j.parent) && !s.has(j.child)) { s.add(j.child); grow = true; } });
+  }
+  return s;
+}
+
+function hex(c) { return '#' + c.slice(0, 3).map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''); }
+function renderMats() {
+  document.getElementById('mats').innerHTML = Object.entries(R.materials).map(([n, c]) =>
+    `<div><label>${n}</label><input type="color" value="${hex(c)}" onchange="setCol('${n}',this.value)"> a<input type="number" min="0" max="1" step="0.1" value="${c[3]}" onchange="R.materials['${n}'][3]=parseFloat(this.value)"></div>`).join('');
+}
+function setCol(n, h) { R.materials[n] = [1,3,5].map(i => parseInt(h.substr(i, 2), 16) / 255).concat(R.materials[n][3]); }
+function addMat() {
+  if (!R) return;
+  snap();
+  let i = 1; while (R.materials['material_' + i]) i++;
+  R.materials['material_' + i] = [0.5, 0.5, 0.5, 1]; render();
+}
+// ---- undo / redo (snapshots of the whole model) ----
+function snap() {
+  if (!R) return;
+  undoStack.push(JSON.stringify(R)); redoStack = [];
+  if (undoStack.length > 100) undoStack.shift();
+}
+function restore(json) {
+  R = JSON.parse(json);
+  multi.clear();
+  if (sel && !(sel.kind === 'link' ? L(sel.name) : J(sel.name))) sel = null;
+  render();
+}
+function undo() {
+  if (!R || !undoStack.length) return;
+  redoStack.push(JSON.stringify(R)); restore(undoStack.pop());
+}
+function redo() {
+  if (!R || !redoStack.length) return;
+  undoStack.push(JSON.stringify(R)); restore(redoStack.pop());
+}
+// capture phase: runs before the control's own change handler mutates the model
+document.addEventListener('change', e => { if (!['fmt', 'nameIn', 'uLen', 'uAng'].includes(e.target.id)) snap(); }, true);
+const isTyping = t => t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' ||
+  (t.tagName === 'INPUT' && !['checkbox', 'button', 'color'].includes(t.type));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && drag) { cancelDrag(); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && !isTyping(e.target)) {
+    e.preventDefault(); del(e.shiftKey); // Shift+Del removes the whole branch
+    return;
+  }
+  if (!(e.ctrlKey || e.metaKey)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); }
+});
+
+// ---- drag a link onto another (mouse based): fixed joint, dragged link(s) become children ----
+let drag = null, suppressClick = false;
+const treeEl = document.getElementById('tree');
+const boxOf = e => e.target.closest && e.target.closest('.lbox');
+const dragItems = name => multi.has(skey('link', name)) ? [...multi].filter(s => s[0] === 'l').map(s => s.slice(2)) : [name];
+const canAttach = (name, parent) => dragItems(name).every(n => n !== parent && !descendants(n).has(parent));
+function clearOver() { document.querySelectorAll('.lbox.over, .lbox.bad').forEach(b => b.classList.remove('over', 'bad')); }
+function cancelDrag() {
+  if (drag && drag.ghost) drag.ghost.remove();
+  document.body.classList.remove('dragging'); clearOver(); drag = null;
+}
+function attach(name, parent) {
+  msg(''); snap();
+  dragItems(name).forEach(n => {
+    R.joints = R.joints.filter(j => j.child !== n);
+    R.joints.push({name: uniq(parent + '_to_' + n, R.joints), parent, child: n, type: 'fixed', axis: [0,0,1], lower: 0, upper: 0, effort: 100, velocity: 1, damping: 0, friction: 0});
+  });
+  render();
+}
+treeEl.addEventListener('mousedown', e => {
+  const b = e.button === 0 && boxOf(e); if (!b) return;
+  drag = {name: b.dataset.link, x: e.clientX, y: e.clientY, active: false, ghost: null, target: null};
+});
+document.addEventListener('mousemove', e => {
+  if (!drag) return;
+  if (!drag.active) {
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+    drag.active = true;
+    const n = dragItems(drag.name).length;
+    drag.ghost = document.createElement('div');
+    drag.ghost.className = 'ghost';
+    drag.ghost.textContent = n > 1 ? n + ' links' : drag.name;
+    document.body.appendChild(drag.ghost);
+    document.body.classList.add('dragging');
+  }
+  e.preventDefault();
+  drag.ghost.style.left = (e.clientX + 10) + 'px';
+  drag.ghost.style.top = (e.clientY + 10) + 'px';
+  clearOver(); drag.target = null;
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  const b = el && el.closest ? el.closest('.lbox') : null;
+  if (b && b.dataset.link !== drag.name) {
+    const ok = canAttach(drag.name, b.dataset.link);
+    b.classList.add(ok ? 'over' : 'bad');
+    if (ok) drag.target = b.dataset.link;
+  }
+});
+document.addEventListener('mouseup', () => {
+  if (!drag) return;
+  const d = drag;
+  if (!d.active) { drag = null; return; }
+  cancelDrag();
+  suppressClick = true; setTimeout(() => { suppressClick = false; }, 0);
+  if (d.target) attach(d.name, d.target);
+});
+
+const HINTS = {
+  package: 'package:// : exports a ROS 2 package (package.xml, urdf/, meshes/). Use it on Ubuntu/ROS (colcon build, RViz, robot_state_publisher).',
+  relative: 'relative : URDF next to meshes/, URIs are meshes/<file>. No machine-specific path, so the folder can be moved or copied (Foxglove, Windows, Isaac Sim URDF importer). RViz may not resolve it.',
+  absolute: 'absolute : URIs are file:///C:/... with the full path of this PC. Only for quick local tests; breaks if the folder is moved or opened elsewhere.',
+  usd: 'USD : one .usda with meshes, colors, physics and nested link hierarchy embedded. The mesh path option is ignored.'
+};
+function showHint(on) { document.getElementById('hint').classList.toggle('on', on); }
+function updateHint() {
+  const fmt = document.getElementById('fmt').value, uri = document.getElementById('uri');
+  uri.disabled = fmt === 'usd';
+  const mesh = fmt === 'urdf_dae' ? ' DAE keeps per-body colors (also written in the URDF).'
+    : fmt === 'urdf_stl' ? ' STL meshes have no color; colors are only in the URDF.' : '';
+  document.getElementById('hint').textContent = fmt === 'usd' ? HINTS.usd : HINTS[uri.value] + mesh;
+}
+updateHint();
+
+function doExport() {
+  if (!R) return;
+  document.getElementById('info').textContent = '';
+  document.getElementById('busy').classList.add('on');
+  setTimeout(() => send('export', {robot: R, format: document.getElementById('fmt').value, uri: document.getElementById('uri').value, fix_base: document.getElementById('fixBase').checked}), 50); // let the spinner paint first
+}
+</script>
+</body>
+</html>

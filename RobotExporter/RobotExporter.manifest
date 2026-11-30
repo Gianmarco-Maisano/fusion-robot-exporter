@@ -1,0 +1,11 @@
+{
+  "autodeskProduct": "Fusion",
+  "type": "addin",
+  "id": "7b1f3c52-9a0e-4c3d-8d57-3f2a6e1c9b10",
+  "author": "Gianmarco",
+  "description": { "": "Robot description exporter and reviewer (URDF, USD, STL, DAE)" },
+  "version": "0.1.0",
+  "runOnStartup": false,
+  "supportedOS": "windows|mac",
+  "editEnabled": true
+}

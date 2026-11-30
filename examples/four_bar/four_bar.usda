@@ -1,0 +1,185 @@
+#usda 1.0
+(
+    defaultPrim = "four_bar"
+    metersPerUnit = 1
+    kilogramsPerUnit = 1
+    upAxis = "Z"
+)
+def Xform "four_bar"
+{
+  def PhysicsScene "physics_scene"
+  {
+    vector3f physics:gravityDirection = (0, 0, -1)
+    float physics:gravityMagnitude = 9.81
+  }
+  def Material "mat_default"
+  {
+    token outputs:surface.connect = </four_bar/mat_default/s.outputs:surface>
+    def Shader "s"
+    {
+      uniform token info:id = "UsdPreviewSurface"
+      color3f inputs:diffuseColor = (0.7, 0.7, 0.7)
+      float inputs:opacity = 1.0
+      token outputs:surface
+    }
+  }
+  def Material "mat_steel"
+  {
+    token outputs:surface.connect = </four_bar/mat_steel/s.outputs:surface>
+    def Shader "s"
+    {
+      uniform token info:id = "UsdPreviewSurface"
+      color3f inputs:diffuseColor = (0.6, 0.65, 0.7)
+      float inputs:opacity = 1.0
+      token outputs:surface
+    }
+  }
+  def Material "mat_orange"
+  {
+    token outputs:surface.connect = </four_bar/mat_orange/s.outputs:surface>
+    def Shader "s"
+    {
+      uniform token info:id = "UsdPreviewSurface"
+      color3f inputs:diffuseColor = (0.95, 0.5, 0.1)
+      float inputs:opacity = 1.0
+      token outputs:surface
+    }
+  }
+  def Xform "base_link" (prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsArticulationRootAPI"])
+  {
+    double3 xformOp:translate = (0, 0, 0)
+    quatf xformOp:orient = (1, 0, 0, 0)
+    uniform token[] xformOpOrder = ["!resetXformStack!", "xformOp:translate", "xformOp:orient"]
+    float physics:mass = 2
+    point3f physics:centerOfMass = (0.2, 0, -0.025)
+    float3 physics:diagonalInertia = (0.005, 0.005, 0.005)
+    quatf physics:principalAxes = (1, 0, 0, 0)
+    def Mesh "base_0" (prepend apiSchemas = ["MaterialBindingAPI", "PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"])
+    {
+      uniform token physics:approximation = "convexHull"
+      float3[] extent = [(-0.05, -0.05, -0.05), (0.45, 0.05, 0)]
+      point3f[] points = [(-0.05, -0.05, -0.05), (0.45, -0.05, -0.05), (0.45, 0.05, -0.05), (-0.05, 0.05, -0.05), (-0.05, -0.05, 0), (0.45, -0.05, 0), (0.45, 0.05, 0), (-0.05, 0.05, 0)]
+      int[] faceVertexCounts = [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]
+      int[] faceVertexIndices = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]
+      uniform token orientation = "rightHanded"
+      uniform bool doubleSided = 1
+      rel material:binding = </four_bar/mat_steel>
+      uniform token subdivisionScheme = "none"
+    }
+    def Xform "crank" (prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"])
+    {
+      double3 xformOp:translate = (0, 0, 0)
+      quatf xformOp:orient = (1, 0, 0, 0)
+      uniform token[] xformOpOrder = ["!resetXformStack!", "xformOp:translate", "xformOp:orient"]
+      float physics:mass = 0.5
+      point3f physics:centerOfMass = (0, 0, 0.1)
+      float3 physics:diagonalInertia = (0.001, 0.001, 0.001)
+      quatf physics:principalAxes = (1, 0, 0, 0)
+      def Mesh "crank_0" (prepend apiSchemas = ["MaterialBindingAPI", "PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"])
+      {
+        uniform token physics:approximation = "convexHull"
+        float3[] extent = [(-0.01, -0.01, 0), (0.01, 0.01, 0.2)]
+        point3f[] points = [(-0.01, -0.01, 0), (0.01, -0.01, 0), (0.01, 0.01, 0), (-0.01, 0.01, 0), (-0.01, -0.01, 0.2), (0.01, -0.01, 0.2), (0.01, 0.01, 0.2), (-0.01, 0.01, 0.2)]
+        int[] faceVertexCounts = [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]
+        int[] faceVertexIndices = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]
+        uniform token orientation = "rightHanded"
+        uniform bool doubleSided = 1
+        rel material:binding = </four_bar/mat_orange>
+        uniform token subdivisionScheme = "none"
+      }
+      def PhysicsRevoluteJoint "crank_joint"
+      {
+        rel physics:body0 = </four_bar/base_link>
+        rel physics:body1 = </four_bar/base_link/crank>
+        point3f physics:localPos0 = (0, 0, 0)
+        point3f physics:localPos1 = (0, 0, 0)
+        quatf physics:localRot0 = (0, 0.707106781, 0.707106781, 0)
+        quatf physics:localRot1 = (0, 0.707106781, 0.707106781, 0)
+        uniform token physics:axis = "X"
+        float physics:lowerLimit = -179.999848
+        float physics:upperLimit = 179.999848
+      }
+      def Xform "coupler" (prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"])
+      {
+        double3 xformOp:translate = (0, 0, 0.2)
+        quatf xformOp:orient = (1, 0, 0, 0)
+        uniform token[] xformOpOrder = ["!resetXformStack!", "xformOp:translate", "xformOp:orient"]
+        float physics:mass = 0.5
+        point3f physics:centerOfMass = (0.2, 0, 0)
+        float3 physics:diagonalInertia = (0.001, 0.001, 0.001)
+        quatf physics:principalAxes = (1, 0, 0, 0)
+        def Mesh "coupler_0" (prepend apiSchemas = ["MaterialBindingAPI", "PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"])
+        {
+          uniform token physics:approximation = "convexHull"
+          float3[] extent = [(0, -0.01, -0.01), (0.4, 0.01, 0.01)]
+          point3f[] points = [(0, -0.01, -0.01), (0.4, -0.01, -0.01), (0.4, 0.01, -0.01), (0, 0.01, -0.01), (0, -0.01, 0.01), (0.4, -0.01, 0.01), (0.4, 0.01, 0.01), (0, 0.01, 0.01)]
+          int[] faceVertexCounts = [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]
+          int[] faceVertexIndices = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]
+          uniform token orientation = "rightHanded"
+          uniform bool doubleSided = 1
+          rel material:binding = </four_bar/mat_steel>
+          uniform token subdivisionScheme = "none"
+        }
+        def PhysicsRevoluteJoint "coupler_joint"
+        {
+          rel physics:body0 = </four_bar/base_link/crank>
+          rel physics:body1 = </four_bar/base_link/crank/coupler>
+          point3f physics:localPos0 = (0, 0, 0.2)
+          point3f physics:localPos1 = (0, 0, 0)
+          quatf physics:localRot0 = (0, 0.707106781, 0.707106781, 0)
+          quatf physics:localRot1 = (0, 0.707106781, 0.707106781, 0)
+          uniform token physics:axis = "X"
+          float physics:lowerLimit = -179.999848
+          float physics:upperLimit = 179.999848
+        }
+      }
+    }
+    def Xform "rocker" (prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"])
+    {
+      double3 xformOp:translate = (0.4, 0, 0)
+      quatf xformOp:orient = (1, 0, 0, 0)
+      uniform token[] xformOpOrder = ["!resetXformStack!", "xformOp:translate", "xformOp:orient"]
+      float physics:mass = 0.5
+      point3f physics:centerOfMass = (0, 0, 0.1)
+      float3 physics:diagonalInertia = (0.001, 0.001, 0.001)
+      quatf physics:principalAxes = (1, 0, 0, 0)
+      def Mesh "rocker_0" (prepend apiSchemas = ["MaterialBindingAPI", "PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"])
+      {
+        uniform token physics:approximation = "convexHull"
+        float3[] extent = [(-0.01, -0.01, 0), (0.01, 0.01, 0.2)]
+        point3f[] points = [(-0.01, -0.01, 0), (0.01, -0.01, 0), (0.01, 0.01, 0), (-0.01, 0.01, 0), (-0.01, -0.01, 0.2), (0.01, -0.01, 0.2), (0.01, 0.01, 0.2), (-0.01, 0.01, 0.2)]
+        int[] faceVertexCounts = [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]
+        int[] faceVertexIndices = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]
+        uniform token orientation = "rightHanded"
+        uniform bool doubleSided = 1
+        rel material:binding = </four_bar/mat_orange>
+        uniform token subdivisionScheme = "none"
+      }
+      def PhysicsRevoluteJoint "rocker_joint"
+      {
+        rel physics:body0 = </four_bar/base_link>
+        rel physics:body1 = </four_bar/base_link/rocker>
+        point3f physics:localPos0 = (0.4, 0, 0)
+        point3f physics:localPos1 = (0, 0, 0)
+        quatf physics:localRot0 = (0, 0.707106781, 0.707106781, 0)
+        quatf physics:localRot1 = (0, 0.707106781, 0.707106781, 0)
+        uniform token physics:axis = "X"
+        float physics:lowerLimit = -179.999848
+        float physics:upperLimit = 179.999848
+      }
+    }
+  }
+  def PhysicsRevoluteJoint "loop_joint"
+  {
+    rel physics:body0 = </four_bar/base_link/crank/coupler>
+    rel physics:body1 = </four_bar/base_link/rocker>
+    point3f physics:localPos0 = (0.4, 0, 0)
+    point3f physics:localPos1 = (0, 0, 0.2)
+    quatf physics:localRot0 = (0, 0.707106781, 0.707106781, 0)
+    quatf physics:localRot1 = (0, 0.707106781, 0.707106781, 0)
+    bool physics:excludeFromArticulation = 1
+    uniform token physics:axis = "X"
+    float physics:lowerLimit = -179.999848
+    float physics:upperLimit = 179.999848
+  }
+}
