@@ -46,6 +46,9 @@ For USD:
 - The articulation root is placed on the root link.
 - A `PhysicsScene` with standard gravity is included.
 - The **fixed base** option pins the root link to the world; by default the base is free and falls under gravity.
+- The **parent-relative transforms** option writes each link's transform relative to its parent, so moving a link in Isaac Sim also moves its children. By default transforms are world-space.
+- Joints can carry a drive via **Control**: `none` (free joint), `position` (servo/spring toward **Target** with **Stiffness** and **Damp**), or `velocity` (motor toward a target speed; with Target 0 it is a passive damper using Damp only). **Effort** is the drive force limit. **Friction coef.** (non-negative) writes PhysX `jointFriction`, a dimensionless coefficient, so it is not the same unit as URDF `friction`. Drives and friction are USD-only; URDF output is unchanged.
+- Link inertias are shifted from the origin tensor Fusion reports to the center of mass (parallel-axis theorem), so the exported values are about the CoM as USD expects.
 
 ## Worked example: a four-bar linkage
 

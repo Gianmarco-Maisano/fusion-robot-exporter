@@ -119,6 +119,7 @@
     <option value="absolute">absolute (file:///)</option>
   </select>
   <label for="fixBase" style="width:auto" title="USD only: pin the root link to the world (otherwise the base is free and falls under gravity)"><input type="checkbox" id="fixBase"> fixed base (USD)</label>
+  <label for="parentRel" style="width:auto" title="USD only: write each link's transform relative to its parent, so moving a link also moves its children (off = world-space transforms)"><input type="checkbox" id="parentRel"> parent-relative transforms (USD)</label>
   <button onclick="doExport()">Export</button>
   <span id="busy"><span class="spin"></span> Exporting...</span>
 </div>
@@ -128,6 +129,7 @@
 let R = null, sel = null; // sel = {kind:'link'|'joint', name}
 let undoStack = [], redoStack = [];
 const JT = ['fixed','revolute','continuous','prismatic'];
+const CT = ['none','position','velocity'];
 window.onerror = (m, s, line) => { document.getElementById('err').textContent = 'JS error: ' + m + ' (line ' + line + ')'; };
 
 function send(a, d) { adsk.fusionSendData(a, JSON.stringify(d)); }
@@ -330,7 +332,12 @@ function renderProps() {
       `<div class="row"><label>Limits</label>${num(j, 'lower', undefined, 'lower')}${num(j, 'upper', undefined, 'upper')}<span class="u">${j.type === 'prismatic' ? 'm' : 'rad'}</span></div>` +
       `<div class="note">Axis: direction in <b>WORLD</b> coordinates (converted to the child frame on export). Limits are relative to the joint's zero position.</div>` +
       `<div class="row"><label>Eff/Vel</label>${num(j, 'effort', undefined, 'effort')}${num(j, 'velocity', undefined, 'velocity')}</div>` +
-      `<div class="row"><label>Damp/Fric</label>${num(j, 'damping', undefined, 'damping')}${num(j, 'friction', undefined, 'friction')}</div>`;
+      `<div class="row"><label>Damp/Fric</label>${num(j, 'damping', undefined, 'damping')}${num(j, 'friction', undefined, 'friction')}</div>` +
+      `<div class="row"><label>Friction coef.</label>${num(j, 'friction_coef', undefined, 'PhysX joint friction coefficient (USD only, dimensionless)')}</div>` +
+      `<div class="row"><label>Control</label><select onchange="cur.control=this.value">${opt(CT, j.control)}</select></div>` +
+      `<div class="row"><label>Target</label>${num(j, 'target', undefined, 'position (m/rad) or speed (m/s, rad/s); 0 with velocity = damper')}<span class="u">${j.type === 'prismatic' ? 'm' : 'rad'}${j.control === 'velocity' ? '/s' : ''}</span></div>` +
+      `<div class="row"><label>Stiffness</label>${num(j, 'stiffness', undefined, 'position control only: N&middot;m/rad (N/m for prismatic)')}<span class="u">${j.type === 'prismatic' ? 'N/m' : 'N&middot;m/rad'}</span></div>` +
+      `<div class="note">Control (USD only): <b>none</b> = free joint; <b>position</b> = servo/spring toward Target (Stiffness + Damp); <b>velocity</b> = motor toward Target speed, with Target 0 a passive damper (Damp only). Effort is the drive force limit.</div>`;
   }
 }
 function applyName() {
@@ -357,7 +364,7 @@ function addLink() {
   R.links.push(l);
   if (sel && sel.kind === 'link') { // attach under the selected link
     const p = L(sel.name); l.xyz = p.xyz.slice();
-    R.joints.push({name: uniq('joint', R.joints), parent: p.name, child: l.name, type: 'fixed', axis: [0,0,1], lower: 0, upper: 0, effort: 100, velocity: 1, damping: 0, friction: 0});
+    R.joints.push({name: uniq('joint', R.joints), parent: p.name, child: l.name, type: 'fixed', axis: [0,0,1], lower: 0, upper: 0, effort: 100, velocity: 1, damping: 0, friction: 0, friction_coef: 0, control: 'none', target: 0, stiffness: 0});
   }
   sel = {kind: 'link', name: l.name}; multi.clear(); render();
 }
@@ -397,7 +404,7 @@ function multiCollision(on) { multiLinks().forEach(l => l.collision = on); rende
 function multiMaterial(m) { if (m) { multiLinks().forEach(l => l.visuals.forEach(v => v.material = m)); render(); } }
 function multiJoint(k, v) {
   const n = parseFloat(v);
-  multiJoints().forEach(j => { if (k === 'type') { if (v) j.type = v; } else if (!isNaN(n)) j[k] = n; });
+  multiJoints().forEach(j => { if (k === 'type' || k === 'control') { if (v) j[k] = v; } else if (!isNaN(n)) j[k] = n; });
 }
 function multiLink(k, i, v) { // set a numeric link field (mass or inertia[i]) on every selected link
   const n = parseFloat(v); if (isNaN(n)) return;
@@ -470,7 +477,10 @@ function renderMulti() {
     h += `<div class="row"><label>Type</label><select onchange="multiJoint('type',this.value)"><option value="">-</option>${JT.map(t => `<option>${t}</option>`).join('')}</select></div>` +
       `<div class="row"><label>Limits</label>${f('lower', 'lower')}${f('upper', 'upper')}</div>` +
       `<div class="row"><label>Eff/Vel</label>${f('effort', 'effort')}${f('velocity', 'velocity')}</div>` +
-      `<div class="row"><label>Damp/Fric</label>${f('damping', 'damping')}${f('friction', 'friction')}</div>`;
+      `<div class="row"><label>Damp/Fric</label>${f('damping', 'damping')}${f('friction', 'friction')}</div>` +
+      `<div class="row"><label>Friction coef.</label>${f('friction_coef', 'PhysX joint friction coefficient (USD only)')}</div>` +
+      `<div class="row"><label>Control</label><select onchange="multiJoint('control',this.value)"><option value="">-</option>${CT.map(t => `<option>${t}</option>`).join('')}</select></div>` +
+      `<div class="row"><label>Target/Stiff</label>${f('target', 'target (m/rad or m/s, rad/s)')}${f('stiffness', 'stiffness (position control)')}</div>`;
   }
   box.innerHTML = h;
   const c = document.getElementById('mCol');
@@ -551,7 +561,7 @@ function attach(name, parent) {
   msg(''); snap();
   dragItems(name).forEach(n => {
     R.joints = R.joints.filter(j => j.child !== n);
-    R.joints.push({name: uniq(parent + '_to_' + n, R.joints), parent, child: n, type: 'fixed', axis: [0,0,1], lower: 0, upper: 0, effort: 100, velocity: 1, damping: 0, friction: 0});
+    R.joints.push({name: uniq(parent + '_to_' + n, R.joints), parent, child: n, type: 'fixed', axis: [0,0,1], lower: 0, upper: 0, effort: 100, velocity: 1, damping: 0, friction: 0, friction_coef: 0, control: 'none', target: 0, stiffness: 0});
   });
   render();
 }
@@ -612,7 +622,7 @@ function doExport() {
   if (!R) return;
   document.getElementById('info').textContent = '';
   document.getElementById('busy').classList.add('on');
-  setTimeout(() => send('export', {robot: R, format: document.getElementById('fmt').value, uri: document.getElementById('uri').value, fix_base: document.getElementById('fixBase').checked}), 50); // let the spinner paint first
+  setTimeout(() => send('export', {robot: R, format: document.getElementById('fmt').value, uri: document.getElementById('uri').value, fix_base: document.getElementById('fixBase').checked, parent_relative: document.getElementById('parentRel').checked}), 50); // let the spinner paint first
 }
 </script>
 </body>

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import adsk.core
 import adsk.fusion
 
-from core.model import Robot, Link, Joint, Visual, matrix_to_rpy
+from core.model import Robot, Link, Joint, Visual, matrix_to_rpy, inertia_about_com
 
 CM = 0.01  # Fusion internal length unit (cm) -> m
 KGCM2 = 1e-4  # Fusion inertia unit (kg*cm^2) -> kg*m^2
@@ -93,8 +93,9 @@ def extract(design):
         link.mass = pp.mass
         c = pp.centerOfMass
         link.com = [c.x * CM, c.y * CM, c.z * CM]
-        ok, ixx, iyy, izz, ixy, iyz, ixz = pp.getXYZMomentsOfInertia()
-        link.inertia = [ixx * KGCM2, iyy * KGCM2, izz * KGCM2, ixy * KGCM2, ixz * KGCM2, iyz * KGCM2]
+        ok, ixx, iyy, izz, ixy, iyz, ixz = pp.getXYZMomentsOfInertia()  # about the world origin, not the CoM
+        origin = [ixx * KGCM2, iyy * KGCM2, izz * KGCM2, ixy * KGCM2, ixz * KGCM2, iyz * KGCM2]
+        link.inertia = inertia_about_com(origin, link.mass, link.com)
         for i, b in enumerate(occ_bodies):
             bid = b.entityToken
             bodies[bid] = b

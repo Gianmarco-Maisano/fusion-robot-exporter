@@ -114,7 +114,8 @@ def _do_export(data):
         meshes = fusion_io.mesh_data(robot, _state["bodies"], step)
         pd.message = "Writing files..."
         if fmt == "usd":
-            path = writers.write_usd(robot, meshes, folder, fix_base=bool(data.get("fix_base", False)))
+            path = writers.write_usd(robot, meshes, folder, fix_base=bool(data.get("fix_base", False)),
+                                     parent_relative=bool(data.get("parent_relative", False)))
         else:
             path = writers.write_urdf(robot, meshes, folder, "dae" if fmt == "urdf_dae" else "stl", data.get("uri", "package"))
     except Exception:

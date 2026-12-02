@@ -3,6 +3,9 @@ import math
 from dataclasses import dataclass, field, asdict
 
 JOINT_TYPES = ("fixed", "revolute", "continuous", "prismatic")
+# none: free joint (no drive). position: servo/spring toward `target` (stiffness + damping).
+# velocity: motor toward `target` speed; with target 0 it is a passive damper (damping only).
+CONTROL_TYPES = ("none", "position", "velocity")
 
 
 @dataclass
@@ -37,6 +40,10 @@ class Joint:
     velocity: float = 1.0
     damping: float = 0.0
     friction: float = 0.0
+    friction_coef: float = 0.0  # PhysX joint friction coefficient (USD only, dimensionless)
+    control: str = "none"  # see CONTROL_TYPES
+    target: float = 0.0  # drive set point: position (m or rad) or velocity (m/s or rad/s)
+    stiffness: float = 0.0  # position control only: N*m/rad (N/m for prismatic)
     origin: list = field(default_factory=lambda: [0.0, 0.0, 0.0])  # world, only used by loop joints
 
 
@@ -122,6 +129,11 @@ class Robot:
                 if hops > len(self.links):
                     errs.append(f"Cycle at link {l.name}")
                     break
+        for j in self.joints + self.loop_joints:
+            if j.control not in CONTROL_TYPES:
+                errs.append(f"Joint {j.name}: unknown control {j.control}")
+            if j.stiffness < 0 or j.damping < 0 or j.friction_coef < 0:
+                errs.append(f"Joint {j.name}: stiffness, damping and friction coefficient must be >= 0")
         for v in (v for l in self.links for v in l.visuals):
             if v.material not in self.materials:
                 errs.append(f"Unknown material {v.material}")
@@ -173,6 +185,13 @@ def relative_pose(parent, child):
     """Child frame expressed in parent frame -> (xyz, rpy)."""
     rp = transpose(rpy_to_matrix(parent.rpy))
     return mat_vec(rp, sub(child.xyz, parent.xyz)), matrix_to_rpy(mat_mul(rp, rpy_to_matrix(child.rpy)))
+
+
+def inertia_about_com(i6, mass, c):
+    """Shift a world-origin inertia tensor [ixx,iyy,izz,ixy,ixz,iyz] to the center of mass c (parallel-axis theorem)."""
+    x, y, z = c
+    return [i6[0] - mass * (y * y + z * z), i6[1] - mass * (x * x + z * z), i6[2] - mass * (x * x + y * y),
+            i6[3] + mass * x * y, i6[4] + mass * x * z, i6[5] + mass * y * z]
 
 
 def link_inertial(link):

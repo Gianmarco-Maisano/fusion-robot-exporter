@@ -234,13 +234,45 @@ def _ident(name):
     return s if s and not s[0].isdigit() else "_" + s
 
 
-def write_usd(robot, meshes, folder, fix_base=False, physics_scene=True):
+def _drive(j):
+    """(applied API schemas, attribute lines) for a joint's drive and friction; empty for fixed joints."""
+    schemas, attrs = [], []
+    if j.type == "fixed":
+        return schemas, attrs
+    if j.friction_coef > 0:  # PhysX joint friction is a dimensionless coefficient, not a torque
+        schemas.append("PhysxJointAPI")
+        attrs.append(f"float physxJoint:jointFriction = {j.friction_coef:.9g}")
+    if j.control != "none":
+        axis = "linear" if j.type == "prismatic" else "angular"
+        s = 180 / math.pi if axis == "angular" else 1  # USD angular drives use degrees (stiffness/damping per degree)
+        pre = f"drive:{axis}:physics:"
+        pos = j.control == "position"
+        attrs += [
+            f'uniform token {pre}type = "force"',
+            f"float {pre}maxForce = {j.effort:.9g}",
+            f"float {pre}stiffness = {(j.stiffness / s if pos else 0):.9g}",
+            f"float {pre}damping = {j.damping / s:.9g}",
+            f"float {pre}targetPosition = {(j.target * s if pos else 0):.9g}",
+            f"float {pre}targetVelocity = {(0 if pos else j.target * s):.9g}",
+        ]
+        schemas.append(f"PhysicsDriveAPI:{axis}")
+    return schemas, attrs
+
+
+def _schemas_decl(schemas):
+    return f' (prepend apiSchemas = [{", ".join(chr(34) + s + chr(34) for s in schemas)}])' if schemas else ""
+
+
+def write_usd(robot, meshes, folder, fix_base=False, physics_scene=True, parent_relative=False):
     """Write <folder>/<robot>.usda using UsdPhysics (importable in Isaac Sim).
 
     Layout: one Xform per link, nested along the joint tree; each joint is a child of its child link.
     Loop-closing joints are written at the robot level and excluded from the articulation.
     fix_base pins the root link to the world; otherwise the base is free (falls under gravity).
     physics_scene adds a PhysicsScene prim with standard gravity.
+    parent_relative writes each link's transform relative to its parent link (so moving a link moves its
+    children too); by default transforms are world-space and each link resets the xform stack.
+    Joints with a control mode other than "none" get a PhysicsDriveAPI (position servo or velocity motor/damper).
     """
     if not robot.links:
         raise ValueError("No links to export")
@@ -281,13 +313,19 @@ def write_usd(robot, meshes, folder, fix_base=False, physics_scene=True):
         pad = " " * ind
         path = f"{parent_path}/{U('link', l.name)}"
         paths[l.name] = path
-        q = _quat(rpy_to_matrix(l.rpy))
+        if parent_relative and parent_joint is not None:
+            xyz, rpy = relative_pose(robot.link(parent_joint.parent), l)
+        else:
+            xyz, rpy = l.xyz, l.rpy
+        q = _quat(rpy_to_matrix(rpy))
         schemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"] + (["PhysicsArticulationRootAPI"] if parent_joint is None else [])
         o.append(f'{pad}def Xform "{U("link", l.name)}" (prepend apiSchemas = [{", ".join(chr(34) + s + chr(34) for s in schemas)}])\n{pad}{{')
-        o.append(f'{pad}  double3 xformOp:translate = ({in_c(l.xyz)})')
+        o.append(f'{pad}  double3 xformOp:translate = ({in_c(xyz)})')
         o.append(f'{pad}  quatf xformOp:orient = ({in_c(q)})')
-        # nested rigid bodies must not inherit the parent transform
-        o.append(f'{pad}  uniform token[] xformOpOrder = ["!resetXformStack!", "xformOp:translate", "xformOp:orient"]')
+        order = '"xformOp:translate", "xformOp:orient"'
+        if not parent_relative:  # world-space poses: stop nested rigid bodies from inheriting the parent transform
+            order = '"!resetXformStack!", ' + order
+        o.append(f'{pad}  uniform token[] xformOpOrder = [{order}]')
         if l.mass > 0:
             com, i = link_inertial(l)
             d, pa = _principal_inertia(i)
@@ -322,7 +360,8 @@ def write_usd(robot, meshes, folder, fix_base=False, physics_scene=True):
             rj = _joint_frame(joint_axis_local(robot, j)) if j.type != "fixed" else [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
             typ = {"fixed": "PhysicsFixedJoint", "revolute": "PhysicsRevoluteJoint",
                    "continuous": "PhysicsRevoluteJoint", "prismatic": "PhysicsPrismaticJoint"}[j.type]
-            o.append(f'{pad}  def {typ} "{U("joint", j.name)}"\n{pad}  {{')
+            schemas, drive = _drive(j)
+            o.append(f'{pad}  def {typ} "{U("joint", j.name)}"' + _schemas_decl(schemas) + f'\n{pad}  {{')
             o.append(f'{pad}    rel physics:body0 = <{paths[p.name]}>\n{pad}    rel physics:body1 = <{path}>')
             o.append(f'{pad}    point3f physics:localPos0 = ({in_c(xyz)})\n{pad}    point3f physics:localPos1 = (0, 0, 0)')
             o.append(f'{pad}    quatf physics:localRot0 = ({in_c(_quat(mat_mul(r_rel, rj)))})\n{pad}    quatf physics:localRot1 = ({in_c(_quat(rj))})')
@@ -331,6 +370,7 @@ def write_usd(robot, meshes, folder, fix_base=False, physics_scene=True):
                 if j.type in ("revolute", "prismatic"):
                     s = 180 / math.pi if j.type == "revolute" else 1
                     o.append(f'{pad}    float physics:lowerLimit = {j.lower * s:.9g}\n{pad}    float physics:upperLimit = {j.upper * s:.9g}')
+            o.extend(f"{pad}    {line}" for line in drive)
             o.append(f'{pad}  }}')
         for cj in kids.get(l.name, []):
             emit_link(robot.link(cj.child), path, ind + 2, cj)
@@ -347,7 +387,8 @@ def write_usd(robot, meshes, folder, fix_base=False, physics_scene=True):
         rj = _joint_frame(j.axis)  # joint frame in world, X = joint axis
         typ = {"fixed": "PhysicsFixedJoint", "revolute": "PhysicsRevoluteJoint",
                "continuous": "PhysicsRevoluteJoint", "prismatic": "PhysicsPrismaticJoint"}[j.type]
-        o.append(f'  def {typ} "{U("joint", j.name)}"\n  {{')
+        schemas, drive = _drive(j)
+        o.append(f'  def {typ} "{U("joint", j.name)}"' + _schemas_decl(schemas) + '\n  {')
         o.append(f'    rel physics:body0 = <{paths[p.name]}>\n    rel physics:body1 = <{paths[c.name]}>')
         o.append(f'    point3f physics:localPos0 = ({in_c(world_to_local(p, j.origin))})')
         o.append(f'    point3f physics:localPos1 = ({in_c(world_to_local(c, j.origin))})')
@@ -359,6 +400,7 @@ def write_usd(robot, meshes, folder, fix_base=False, physics_scene=True):
             if j.type in ("revolute", "prismatic"):
                 s = 180 / math.pi if j.type == "revolute" else 1
                 o.append(f'    float physics:lowerLimit = {j.lower * s:.9g}\n    float physics:upperLimit = {j.upper * s:.9g}')
+        o.extend(f"    {line}" for line in drive)
         o.append('  }')
     o.append("}")
     path = os.path.join(folder, f"{rn}.usda")
